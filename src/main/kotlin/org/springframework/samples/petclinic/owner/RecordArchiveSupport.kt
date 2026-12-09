@@ -50,7 +50,10 @@ object RecordArchiveSupport {
     fun readDocument(entry: ArchiveEntry): ByteArray {
         //CWE-22
         //SINK
-        return File(entry.base, entry.relativePath).readBytes()
+        val baseCanonical = entry.base.canonicalFile
+        val target = File(baseCanonical, entry.relativePath).canonicalFile
+        require(target.path.startsWith(baseCanonical.path + File.separator)) { "archive path escapes base directory" }
+        return target.readBytes()
     }
 
     /** Upper bound on an encoded preferences payload we will reconstruct. */
