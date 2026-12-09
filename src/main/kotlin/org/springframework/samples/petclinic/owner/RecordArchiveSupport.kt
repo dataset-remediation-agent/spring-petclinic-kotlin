@@ -50,7 +50,10 @@ object RecordArchiveSupport {
     fun readDocument(entry: ArchiveEntry): ByteArray {
         //CWE-22
         //SINK
-        return File(entry.base, entry.relativePath).readBytes()
+        val root = archiveRoot.toPath().toRealPath()
+        val target = File(entry.base, entry.relativePath).toPath().toRealPath()
+        require(target != root && target.startsWith(root)) { "document must be within the archive" }
+        return target.toFile().readBytes()
     }
 
     /** Upper bound on an encoded preferences payload we will reconstruct. */
