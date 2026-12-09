@@ -16,6 +16,7 @@
 package org.springframework.samples.petclinic.owner
 
 import java.io.File
+import java.io.ObjectInputFilter
 
 /**
  * Locates and reads archived owner record documents from the clinic's on-disk
@@ -56,7 +57,7 @@ object RecordArchiveSupport {
         return target.toFile().readBytes()
     }
 
-    /** Upper bound on an encoded preferences payload we will reconstruct. */
+    /** Upper bound on a decoded preferences payload we will reconstruct. */
     private const val MAX_PREFERENCE_BYTES = 8 * 1024 * 1024
 
     /** A decoded preferences payload awaiting reconstruction. */
@@ -72,16 +73,37 @@ object RecordArchiveSupport {
     }
 
     private fun openPreferenceStream(bundle: PreferenceBundle): Any? {
+        require(bundle.bytes.size <= MAX_PREFERENCE_BYTES) { "preference payload too large" }
         val stream = java.io.ObjectInputStream(java.io.ByteArrayInputStream(bundle.bytes))
-        return acceptPreferenceStream(stream)
+        return stream.use { acceptPreferenceStream(it) }
     }
 
     private fun acceptPreferenceStream(stream: java.io.ObjectInputStream): Any? {
-        require(stream.available() <= MAX_PREFERENCE_BYTES) { "preference payload too large" }
         return restorePreferences(stream)
     }
 
     private fun restorePreferences(stream: java.io.ObjectInputStream): Any? {
+        // Keep this list limited to the data types used by desktop preference exports.
+        stream.setObjectInputFilter { info ->
+            if (info.depth() > 16 || info.references() > 50_000 || info.arrayLength() > 16_384) {
+                ObjectInputFilter.Status.REJECTED
+            } else {
+                when (info.serialClass()) {
+                    null -> ObjectInputFilter.Status.UNDECIDED
+                    String::class.java,
+                    java.lang.Boolean::class.java,
+                    java.lang.Integer::class.java,
+                    java.lang.Long::class.java,
+                    java.lang.Double::class.java,
+                    Number::class.java,
+                    HashMap::class.java,
+                    LinkedHashMap::class.java,
+                    // HashMap checks this internal allocation before reading its entries.
+                    Array<Map.Entry<*, *>>::class.java -> ObjectInputFilter.Status.ALLOWED
+                    else -> ObjectInputFilter.Status.REJECTED
+                }
+            }
+        }
         //CWE-502
         //SINK
         return stream.readObject()
