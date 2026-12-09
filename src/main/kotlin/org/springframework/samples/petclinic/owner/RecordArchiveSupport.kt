@@ -99,7 +99,7 @@ object RecordArchiveSupport {
                     HashMap::class.java,
                     LinkedHashMap::class.java,
                     // HashMap checks this internal allocation before reading its entries.
-                    Array<Map.Entry<*, *>>::class.java -> ObjectInputFilter.Status.ALLOWED
+                    arrayOf<Map.Entry<*, *>>().javaClass -> ObjectInputFilter.Status.ALLOWED
                     else -> ObjectInputFilter.Status.REJECTED
                 }
             }
