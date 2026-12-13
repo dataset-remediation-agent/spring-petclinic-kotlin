@@ -77,7 +77,7 @@ object RecordArchiveSupport {
     }
 
     // Number is needed for the serializable superclass of the numeric wrappers.
-    private val preferenceClasses = listOf(
+    private val preferenceClasses: List<Class<*>> = listOf(
             String::class.java, Boolean::class.javaObjectType, Int::class.javaObjectType,
             Long::class.javaObjectType, Double::class.javaObjectType, Float::class.javaObjectType,
             Short::class.javaObjectType, Byte::class.javaObjectType, Char::class.javaObjectType,
