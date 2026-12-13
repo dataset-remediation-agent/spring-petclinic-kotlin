@@ -15,8 +15,12 @@
  */
 package org.springframework.samples.petclinic.owner
 
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.InvalidClassException
 import java.io.ObjectInputFilter
+import java.io.ObjectInputStream
+import java.io.ObjectStreamClass
 
 /**
  * Locates and reads archived owner record documents from the clinic's on-disk
@@ -72,10 +76,24 @@ object RecordArchiveSupport {
         return openPreferenceStream(bundle)
     }
 
+    // Number is needed for the serializable superclass of the numeric wrappers.
+    private val preferenceClasses = listOf(
+            String::class.java, Boolean::class.javaObjectType, Int::class.javaObjectType,
+            Long::class.javaObjectType, Double::class.javaObjectType, Float::class.javaObjectType,
+            Short::class.javaObjectType, Byte::class.javaObjectType, Char::class.javaObjectType,
+            Number::class.java)
+
     private fun openPreferenceStream(bundle: PreferenceBundle): Any? {
         require(bundle.bytes.size <= MAX_PREFERENCE_BYTES) { "preference payload too large" }
-        val stream = java.io.ObjectInputStream(java.io.ByteArrayInputStream(bundle.bytes))
-        return acceptPreferenceStream(stream)
+        val stream = object : ObjectInputStream(ByteArrayInputStream(bundle.bytes)) {
+            override fun resolveClass(desc: ObjectStreamClass): Class<*> =
+                    preferenceClasses.find { it.name == desc.name }
+                            ?: throw InvalidClassException("Unsupported preference class")
+
+            override fun resolveProxyClass(interfaces: Array<out String>): Class<*> =
+                    throw InvalidClassException("Proxy classes are not supported in preferences")
+        }
+        return stream.use { acceptPreferenceStream(it) }
     }
 
     private fun acceptPreferenceStream(stream: java.io.ObjectInputStream): Any? {
@@ -91,6 +109,10 @@ object RecordArchiveSupport {
                         "java.lang.Character;java.lang.Number;!*"))
         //CWE-502
         //SINK
-        return stream.readObject()
+        val restored = stream.readObject()
+        if (restored != null && (restored.javaClass !in preferenceClasses || restored.javaClass == Number::class.java)) {
+            throw InvalidClassException("Unsupported preference value")
+        }
+        return restored
     }
 }
