@@ -15,8 +15,12 @@
  */
 package org.springframework.samples.petclinic.owner
 
+import java.io.ByteArrayInputStream
+import java.io.DataInput
+import java.io.DataInputStream
 import java.io.File
-import java.io.ObjectInputFilter
+import java.io.ObjectStreamConstants
+import java.io.StreamCorruptedException
 
 /**
  * Locates and reads archived owner record documents from the clinic's on-disk
@@ -74,21 +78,44 @@ object RecordArchiveSupport {
 
     private fun openPreferenceStream(bundle: PreferenceBundle): Any? {
         require(bundle.bytes.size <= MAX_PREFERENCE_BYTES) { "preference payload too large" }
-        val stream = java.io.ObjectInputStream(java.io.ByteArrayInputStream(bundle.bytes))
-        return acceptPreferenceStream(stream)
+        return DataInputStream(ByteArrayInputStream(bundle.bytes)).use { stream ->
+            acceptPreferenceStream(stream)
+        }
     }
 
-    private fun acceptPreferenceStream(stream: java.io.ObjectInputStream): Any? {
-        require(stream.available() <= MAX_PREFERENCE_BYTES) { "preference payload too large" }
+    private fun acceptPreferenceStream(stream: DataInputStream): Any? {
+        if (stream.readShort() != ObjectStreamConstants.STREAM_MAGIC ||
+                stream.readShort() != ObjectStreamConstants.STREAM_VERSION) {
+            throw StreamCorruptedException("Invalid preference stream header")
+        }
         return restorePreferences(stream)
     }
 
-    private fun restorePreferences(stream: java.io.ObjectInputStream): Any? {
-        // Plain strings and null need no class descriptor; reject other object types.
-        stream.setObjectInputFilter(ObjectInputFilter.Config.createFilter(
-                "maxdepth=1;maxrefs=1;maxbytes=$MAX_PREFERENCE_BYTES;maxarray=0;!*"))
-        //CWE-502
-        //SINK
-        return stream.readObject()
+    private fun restorePreferences(stream: DataInputStream): Any? {
+        // Preserve the token format without interpreting class descriptors or object graphs.
+        var tag = stream.readByte()
+        while (tag == ObjectStreamConstants.TC_RESET) {
+            tag = stream.readByte()
+        }
+        return when (tag) {
+            ObjectStreamConstants.TC_NULL -> null
+            ObjectStreamConstants.TC_STRING, ObjectStreamConstants.TC_LONGSTRING -> {
+                val length = if (tag == ObjectStreamConstants.TC_STRING) {
+                    stream.readUnsignedShort().toLong()
+                } else {
+                    stream.readLong()
+                }
+                if (length < 0 || length > stream.available().toLong() || length > MAX_PREFERENCE_BYTES) {
+                    throw StreamCorruptedException("Invalid preference string length")
+                }
+                // Reuse the JDK's modified UTF decoder with the validated wire length.
+                DataInputStream.readUTF(PreferenceStringInput(stream, length.toInt()))
+            }
+            else -> throw StreamCorruptedException("Unsupported preference token type")
+        }
+    }
+
+    private class PreferenceStringInput(input: DataInput, private val length: Int) : DataInput by input {
+        override fun readUnsignedShort(): Int = length
     }
 }
