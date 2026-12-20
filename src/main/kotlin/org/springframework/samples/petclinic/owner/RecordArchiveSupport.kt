@@ -16,6 +16,8 @@
 package org.springframework.samples.petclinic.owner
 
 import java.io.File
+import java.io.InvalidClassException
+import java.io.ObjectStreamClass
 import java.io.ObjectInputFilter
 
 /**
@@ -74,8 +76,20 @@ object RecordArchiveSupport {
 
     private fun openPreferenceStream(bundle: PreferenceBundle): Any? {
         require(bundle.bytes.size <= MAX_PREFERENCE_BYTES) { "preference payload too large" }
-        val stream = java.io.ObjectInputStream(java.io.ByteArrayInputStream(bundle.bytes))
-        return acceptPreferenceStream(stream)
+        val scalarClasses = listOf(
+            String::class.java, Boolean::class.javaObjectType, Byte::class.javaObjectType,
+            Short::class.javaObjectType, Int::class.javaObjectType, Long::class.javaObjectType,
+            Float::class.javaObjectType, Double::class.javaObjectType, Char::class.javaObjectType,
+            Number::class.java // Serializable superclass of the numeric wrappers.
+        ).associateBy { it.name }
+        val stream = object : java.io.ObjectInputStream(java.io.ByteArrayInputStream(bundle.bytes)) {
+            override fun resolveClass(desc: ObjectStreamClass): Class<*> =
+                scalarClasses[desc.name] ?: throw InvalidClassException("Unsupported preference class")
+
+            override fun resolveProxyClass(interfaces: Array<out String>): Class<*> =
+                throw InvalidClassException("Proxy classes are not supported in preferences")
+        }
+        return stream.use { acceptPreferenceStream(it) }
     }
 
     private fun acceptPreferenceStream(stream: java.io.ObjectInputStream): Any? {
