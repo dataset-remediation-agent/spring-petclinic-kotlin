@@ -16,6 +16,7 @@
 package org.springframework.samples.petclinic.owner
 
 import java.io.File
+import java.io.ObjectInputFilter
 
 /**
  * Locates and reads archived owner record documents from the clinic's on-disk
@@ -72,16 +73,23 @@ object RecordArchiveSupport {
     }
 
     private fun openPreferenceStream(bundle: PreferenceBundle): Any? {
+        require(bundle.bytes.size <= MAX_PREFERENCE_BYTES) { "preference payload too large" }
         val stream = java.io.ObjectInputStream(java.io.ByteArrayInputStream(bundle.bytes))
         return acceptPreferenceStream(stream)
     }
 
     private fun acceptPreferenceStream(stream: java.io.ObjectInputStream): Any? {
-        require(stream.available() <= MAX_PREFERENCE_BYTES) { "preference payload too large" }
         return restorePreferences(stream)
     }
 
     private fun restorePreferences(stream: java.io.ObjectInputStream): Any? {
+        // Keep the serialized token format, but only restore plain scalar values.
+        stream.setObjectInputFilter(ObjectInputFilter.Config.createFilter(
+            "maxdepth=4;maxrefs=16;maxarray=0;" +
+                "java.lang.String;java.lang.Boolean;java.lang.Byte;java.lang.Short;" +
+                "java.lang.Integer;java.lang.Long;java.lang.Float;java.lang.Double;" +
+                "java.lang.Character;java.lang.Number;!*"
+        ))
         //CWE-502
         //SINK
         return stream.readObject()
