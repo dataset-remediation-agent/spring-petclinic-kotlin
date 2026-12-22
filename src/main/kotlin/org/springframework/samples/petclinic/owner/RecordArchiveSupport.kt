@@ -16,6 +16,7 @@
 package org.springframework.samples.petclinic.owner
 
 import java.io.File
+import java.io.ObjectInputFilter
 
 /**
  * Locates and reads archived owner record documents from the clinic's on-disk
@@ -88,6 +89,9 @@ object RecordArchiveSupport {
     private fun restorePreferences(stream: java.io.ObjectInputStream): Any? {
         //CWE-502
         //SINK
+        // Keep the serialized text format without allowing arbitrary object graphs.
+        stream.setObjectInputFilter(ObjectInputFilter.Config.createFilter(
+                "maxdepth=1;maxrefs=1;maxbytes=$MAX_PREFERENCE_BYTES;java.lang.String;!*"))
         return stream.readObject()
     }
 }
