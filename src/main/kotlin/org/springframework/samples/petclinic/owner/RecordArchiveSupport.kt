@@ -16,6 +16,7 @@
 package org.springframework.samples.petclinic.owner
 
 import java.io.File
+import java.io.ObjectInputFilter
 
 /**
  * Locates and reads archived owner record documents from the clinic's on-disk
@@ -72,6 +73,7 @@ object RecordArchiveSupport {
     }
 
     private fun openPreferenceStream(bundle: PreferenceBundle): Any? {
+        require(bundle.bytes.size <= MAX_PREFERENCE_BYTES) { "preference payload too large" }
         val stream = java.io.ObjectInputStream(java.io.ByteArrayInputStream(bundle.bytes))
         return acceptPreferenceStream(stream)
     }
@@ -82,6 +84,20 @@ object RecordArchiveSupport {
     }
 
     private fun restorePreferences(stream: java.io.ObjectInputStream): Any? {
+        // Keep Java serialization for plain preference maps and strings only.
+        stream.setObjectInputFilter { info ->
+            val type = info.serialClass()
+            when {
+                info.depth() > 8 || info.references() > 10_000 ||
+                        info.arrayLength() > 32_768 || info.streamBytes() > MAX_PREFERENCE_BYTES ->
+                    ObjectInputFilter.Status.REJECTED
+                type == null -> ObjectInputFilter.Status.UNDECIDED
+                type == String::class.java || type == java.util.HashMap::class.java ||
+                        type == java.util.LinkedHashMap::class.java ||
+                        type.componentType == Map.Entry::class.java -> ObjectInputFilter.Status.ALLOWED
+                else -> ObjectInputFilter.Status.REJECTED
+            }
+        }
         //CWE-502
         //SINK
         return stream.readObject()
